@@ -1,5 +1,5 @@
 import tailwind from "bun-plugin-tailwind";
-import { rm } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const outdir = path.join(process.cwd(), "dist");
@@ -25,6 +25,25 @@ const result = await Bun.build({
     "process.env.VITE_WEBSOCKET_URL": JSON.stringify(wsUrl),
   },
 });
+
+// Emit SPA rewrite configuration for Vercel, Cloudflare Pages, and Netlify
+await writeFile(path.join(outdir, "_redirects"), "/* /index.html 200\n", "utf8");
+await writeFile(
+  path.join(outdir, "vercel.json"),
+  JSON.stringify(
+    {
+      rewrites: [
+        {
+          source: "/(.*)",
+          destination: "/index.html",
+        },
+      ],
+    },
+    null,
+    2
+  ),
+  "utf8"
+);
 
 for (const output of result.outputs) {
   console.log(` ${path.relative(process.cwd(), output.path)}  ${(output.size / 1024).toFixed(1)} KB`);
