@@ -5,7 +5,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { BACKEND_URL } from "@/config/interviewConfig";
 import axios from "axios";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Bot } from "lucide-react";
@@ -28,18 +28,24 @@ export function CollectContextPage() {
     const [githubUrl, setGithubUrl] = useState("https://github.com/");
     const [interviewType, setInterviewType] = useState("");
     const [loading, setLoading] = useState(false);
+    const [geminiApiKey, setGeminiApiKey] = useState("your-gemini-api-key");
+    const [resume, setResume] = useState<File | null>(null);
     const navigate = useNavigate();
 
+    const keyModalref = useRef(null)
     const handleContextSubmit = async (githubUrl: string, interviewType: string) => {
         try {
             setLoading(true);
-            const r = await axios.post(`${BACKEND_URL}/api/v2/prev-interview`, {
-                githubUrl,
-                interviewType,
-            });
+            const formData = new FormData();
+            formData.append("githubUrl", githubUrl);
+            formData.append("interviewType", interviewType);
+            // formData.append("resume", resume ?? "");
+
+            const r = await axios.post(`${BACKEND_URL}/api/v2/prev-interview`, formData);
             const data = await r.data;
             toast.success("Interview context loaded!");
             navigate(`/interview/${data.interviewId}`);
+
         } catch (error: any) {
             console.error("Error submitting interview context:", error);
             toast.error(error.response?.data?.error || error.message || "Failed to start interview. Please try again.");
@@ -47,6 +53,16 @@ export function CollectContextPage() {
             setLoading(false);
         }
     };
+
+    function showkeyModal() {
+        keyModalref.current?.classList.remove("hidden");
+    }
+
+    function hidekeyModal() {
+        keyModalref.current?.classList.add("hidden");
+
+    }
+
 
 
     return (
@@ -90,17 +106,75 @@ export function CollectContextPage() {
                             </SelectContent>
                         </Select>
                     </div>
+                    <div className="space-y-2">
+                        <Label htmlFor="resume" className="text-sm font-medium text-slate-700">Resume (Optional)</Label>
+                        <Input
+                            id="resume"
+                            type="file"
+                            accept=".pdf,.doc,.docx"
+                            className="bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400 w-full cursor-pointer"
+                            onChange={(e) => setResume(e.target.files?.[0] ?? null)}
+                        />
+                    </div>
                 </CardContent>
                 <CardFooter className="pt-2 pb-6">
                     <Button
-                        className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 rounded-md shadow-sm transition-colors"
+                        className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 rounded-md shadow-sm transition-colors cursor-pointer"
                         disabled={!githubUrl || !interviewType || loading}
-                        onClick={() => handleContextSubmit(githubUrl, interviewType)}
+                        onClick={showkeyModal}
                     >
                         {loading ? "Preparing Interview..." : "Start Interview"}
                     </Button>
                 </CardFooter>
             </Card>
+
+            <div id="keyModal" className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 hidden" ref={keyModalref}>
+
+                <Card className="w-full max-w-md bg-white border border-slate-200 shadow-xl rounded-xl">
+                    <CardHeader className="text-center pb-6">
+                        <div className="mx-auto w-12 h-12 bg-indigo-100 rounded-full flex items-center justify-center mb-4">
+                            <Bot className="w-6 h-6 text-indigo-600" />
+                        </div>
+                        <CardTitle className="text-2xl font-bold tracking-tight text-slate-900">
+                            Enter your Gemini Api key
+                        </CardTitle>
+                        <CardDescription className="text-slate-500 mt-2">
+                            If you don't have an api key, you can get one from <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">Google AI Studio</a>.
+                        </CardDescription>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                        <div className="space-y-2 w-full text-left">
+                            <Label htmlFor="geminiApiKey" className="text-sm font-medium text-slate-700">Gemini Api Key</Label>
+                            <Input
+                                id="geminiApiKey"
+                                type="text"
+                                placeholder="Enter your Gemini Api key"
+                                value={geminiApiKey}
+                                onChange={(e) => setGeminiApiKey(e.target.value)}
+                                className="bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400 w-full"
+                            />
+                        </div>
+                    </CardContent>
+                    <CardFooter className="flex flex-col gap-3 pt-2 pb-6">
+                        <Button
+                            className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 rounded-md shadow-sm transition-colors cursor-pointer"
+                            disabled={!geminiApiKey || loading}
+                            onClick={() => handleContextSubmit(githubUrl, interviewType)}
+                        >
+                            {loading ? "Preparing Interview..." : "Start Interview"}
+                        </Button>
+                        <Button
+                            variant="ghost"
+                            className="w-full text-slate-500 hover:text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                            onClick={hidekeyModal}
+                            disabled={loading}
+                        >
+                            Cancel
+                        </Button>
+                    </CardFooter>
+                </Card>
+            </div>
+
         </div>
     );
 }
