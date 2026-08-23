@@ -1,10 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { BACKEND_URL, WEBSOCKET_URL } from "@/config/interviewConfig";
-import { Mic, MicOff, PhoneOff, Play, Volume2, User, Bot, Wifi } from "lucide-react";
+import {
+    Mic,
+    MicOff,
+    PhoneOff,
+    Play,
+    Volume2,
+    User,
+    Bot,
+    Wifi,
+    KeyRound,
+    CheckCircle2,
+    ShieldCheck,
+    X,
+    ExternalLink
+} from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 type Message = {
     role: "interviewer" | "candidate";
@@ -30,6 +46,11 @@ export function InterviewPage() {
     const [aiStatus, setAiStatus] = useState<AIStatus>("idle");
     const [messages, setMessages] = useState<Message[]>([]);
 
+    // API Key State & Modal
+    const [apiKey, setApiKey] = useState<string>("");
+    const [tempApiKey, setTempApiKey] = useState<string>("");
+    const [showKeyModal, setShowKeyModal] = useState<boolean>(false);
+
     // Audio & WebSocket references
     const wsRef = useRef<WebSocket | null>(null);
     const micStreamRef = useRef<MediaStream | null>(null);
@@ -43,6 +64,13 @@ export function InterviewPage() {
 
     const transcriptEndRef = useRef<HTMLDivElement | null>(null);
 
+    // Load candidate API key from sessionStorage
+    useEffect(() => {
+        const saved = sessionStorage.getItem("gemini_api_key") || "";
+        setApiKey(saved);
+        setTempApiKey(saved);
+    }, []);
+
     // Fetch Candidate & Interview details on mount
     useEffect(() => {
         if (!interviewId) return;
@@ -54,7 +82,7 @@ export function InterviewPage() {
             })
             .then((data) => {
                 if (data.success && data.candidate) {
-                    setCandidateName(data.candidate.name);
+                    setCandidateName(data.candidate.name || "Candidate");
                     if (data.candidate.interview) {
                         setInterviewTitle(data.candidate.interview.title || "Technical Interview");
                         setInterviewDesc(data.candidate.interview.description || "");
@@ -212,6 +240,21 @@ export function InterviewPage() {
         setAiStatus("listening");
     };
 
+    // Save key in modal
+    const handleSaveKey = () => {
+        const trimmed = tempApiKey.trim();
+        if (trimmed) {
+            sessionStorage.setItem("gemini_api_key", trimmed);
+            setApiKey(trimmed);
+            toast.success("Custom Gemini API key saved for this session.");
+        } else {
+            sessionStorage.removeItem("gemini_api_key");
+            setApiKey("");
+            toast.info("Using system default Gemini API key.");
+        }
+        setShowKeyModal(false);
+    };
+
     // Start Audio Interview Session
     const startInterview = async () => {
         cleanupConnections();
@@ -247,8 +290,10 @@ export function InterviewPage() {
             playbackContextRef.current = playCtx;
             nextPlaybackTimeRef.current = playCtx.currentTime;
 
-            // 4. Connect WebSocket
-            const ws = new WebSocket(`${WEBSOCKET_URL}?interviewId=${interviewId}`);
+            // 4. Connect WebSocket with apiKey parameter
+            const currentApiKey = sessionStorage.getItem("gemini_api_key") || apiKey || "";
+            const wsUrl = `${WEBSOCKET_URL}?interviewId=${interviewId}&apiKey=${encodeURIComponent(currentApiKey)}`;
+            const ws = new WebSocket(wsUrl);
             wsRef.current = ws;
 
             ws.onopen = () => {
@@ -286,8 +331,12 @@ export function InterviewPage() {
                 try {
                     const payload = JSON.parse(event.data);
 
-                    if (payload.type === "status" && payload.status === "ready") {
-                        setAiStatus("speaking");
+                    if (payload.type === "status") {
+                        if (payload.status === "ready") {
+                            setAiStatus("speaking");
+                        } else if (payload.status === "listening") {
+                            setAiStatus("listening");
+                        }
                     }
 
                     if (payload.type === "audio") {
@@ -300,6 +349,8 @@ export function InterviewPage() {
 
                     if (payload.type === "transcript") {
                         const { role, text, finished } = payload;
+                        if (!text && !finished) return;
+
                         setMessages((prev) => {
                             if (prev.length === 0) {
                                 return [{ role, text, finished }];
@@ -322,7 +373,7 @@ export function InterviewPage() {
                     }
 
                     if (payload.type === "error") {
-                        toast.error(payload.message);
+                        toast.error(payload.message || "Gemini session error occurred.");
                     }
                 } catch (parseErr) {
                     console.error("Failed to parse websocket message:", parseErr);
@@ -376,33 +427,43 @@ export function InterviewPage() {
                     </div>
                 </div>
 
-                <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-full border border-slate-200 shadow-sm">
-                    <span className="flex h-2.5 w-2.5 relative">
-                        <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${connected ? "bg-emerald-400" : "bg-rose-400"}`}></span>
-                        <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${connected ? "bg-emerald-500" : "bg-rose-500"}`}></span>
-                    </span>
-                    <span className="text-xs font-semibold text-slate-700">
-                        {connected ? "Server Connected" : "Disconnected"}
-                    </span>
+                <div className="flex items-center gap-2">
+                    {/* API Key Status Badge */}
+                    <button
+                        onClick={() => {
+                            setTempApiKey(apiKey);
+                            setShowKeyModal(true);
+                        }}
+                        className="flex items-center gap-1.5 bg-white px-3 py-1.5 rounded-full border border-slate-200 shadow-sm text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+                        title="Click to view or change your Gemini API key"
+                    >
+                        <KeyRound className="w-3.5 h-3.5 text-indigo-600" />
+                        <span>{apiKey ? `Key: ••••${apiKey.slice(-4)}` : "System Key"}</span>
+                    </button>
+
+                    {/* Server connection indicator */}
+                    <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-full border border-slate-200 shadow-sm">
+                        <span className="flex h-2.5 w-2.5 relative">
+                            <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${connected ? "bg-emerald-400" : "bg-rose-400"}`}></span>
+                            <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${connected ? "bg-emerald-500" : "bg-rose-500"}`}></span>
+                        </span>
+                        <span className="text-xs font-semibold text-slate-700">
+                            {connected ? "Server Connected" : "Disconnected"}
+                        </span>
+                    </div>
                 </div>
             </header>
 
             {/* Main Interactive Grid */}
             <main className="w-full max-w-5xl flex-1 flex flex-col md:flex-row gap-6 items-stretch min-h-0">
                 {/* Left Side: Candidate and Status Card */}
-                <Card className="flex-1 flex flex-col shadow-sm border-slate-200 overflow-hidden md:w-1/3">
+                <Card className="flex-1 flex flex-col shadow-sm border-slate-200 overflow-hidden md:w-1/3 bg-white">
                     <CardHeader className="bg-slate-50/50 border-b border-slate-100 pb-4 shrink-0">
                         <CardTitle className="text-sm font-bold text-indigo-600 uppercase tracking-widest mb-1">Candidate Profile</CardTitle>
                         <h2 className="text-2xl font-bold text-slate-900">{candidateName}</h2>
                         <CardDescription className="text-slate-600 font-medium mt-1">{interviewTitle}</CardDescription>
                     </CardHeader>
-                    <CardContent className="flex-1 flex flex-col  pt-4">
-                        {/* {interviewDesc && (
-                            <p className="text-sm text-slate-600 mb-6 leading-relaxed">
-                                {interviewDesc}
-                            </p>
-                        )} */}
-
+                    <CardContent className="flex-1 flex flex-col pt-4">
                         <div className="mt-auto pt-6 border-t border-slate-100 flex flex-col items-center justify-center">
                             <span className="text-xs font-semibold text-slate-500 mb-6 uppercase tracking-wider">Interviewer Status</span>
 
@@ -435,7 +496,7 @@ export function InterviewPage() {
                 </Card>
 
                 {/* Right Side: Transcript panel */}
-                <Card className="flex-[2] flex flex-col shadow-sm border-slate-200 overflow-hidden">
+                <Card className="flex-[2] flex flex-col shadow-sm border-slate-200 overflow-hidden bg-white">
                     <CardHeader className="px-6 py-4 border-b border-slate-100 bg-slate-50/50 flex flex-row items-center justify-between shrink-0">
                         <CardTitle className="text-base font-bold text-slate-800 m-0">Live Transcript</CardTitle>
                         <span className="text-xs font-medium text-slate-500 bg-slate-200/50 px-2.5 py-1 rounded-full">{messages.length} exchanges</span>
@@ -447,7 +508,7 @@ export function InterviewPage() {
                             {messages.length === 0 ? (
                                 <div className="h-full flex flex-col items-center justify-center text-slate-400 text-center p-8">
                                     <Bot className="w-16 h-16 text-slate-200 mb-4" />
-                                    <p className="text-base font-medium text-slate-500">Click "Start Interview" to connect and begin your conversation.</p>
+                                    <p className="text-base font-medium text-slate-500">Click "Start Interview Session" to connect and begin your conversation.</p>
                                 </div>
                             ) : (
                                 messages.map((msg, index) => {
@@ -486,7 +547,7 @@ export function InterviewPage() {
                     <Button
                         onClick={startInterview}
                         size="lg"
-                        className="px-8 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-full shadow-md transition-all flex items-center gap-2 h-14 text-base"
+                        className="px-8 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-full shadow-md transition-all flex items-center gap-2 h-14 text-base cursor-pointer"
                     >
                         <Play className="w-5 h-5 fill-current" />
                         Start Interview Session
@@ -498,7 +559,7 @@ export function InterviewPage() {
                             onClick={() => setIsMuted(!isMuted)}
                             variant={isMuted ? "destructive" : "outline"}
                             size="icon"
-                            className={`h-14 w-14 rounded-full shadow-sm border-2 ${isMuted
+                            className={`h-14 w-14 rounded-full shadow-sm border-2 cursor-pointer ${isMuted
                                 ? "bg-rose-100 text-rose-600 border-rose-200 hover:bg-rose-200 hover:text-rose-700"
                                 : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
                                 }`}
@@ -512,7 +573,7 @@ export function InterviewPage() {
                             onClick={finishInterview}
                             variant="destructive"
                             size="lg"
-                            className="px-8 font-semibold rounded-full shadow-md transition-all flex items-center gap-2 h-14 text-base"
+                            className="px-8 font-semibold rounded-full shadow-md transition-all flex items-center gap-2 h-14 text-base cursor-pointer"
                         >
                             <PhoneOff className="w-5 h-5" />
                             End & Save Interview
@@ -520,7 +581,82 @@ export function InterviewPage() {
                     </div>
                 )}
             </footer>
+
+            {/* In-Session API Key Modal */}
+            {showKeyModal && (
+                <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+                    <Card className="w-full max-w-md bg-white border border-slate-200 shadow-xl rounded-xl">
+                        <CardHeader className="flex flex-row items-center justify-between pb-3 border-b border-slate-100">
+                            <div className="flex items-center gap-2">
+                                <KeyRound className="w-5 h-5 text-indigo-600" />
+                                <CardTitle className="text-lg font-bold text-slate-900">Gemini API Key Settings</CardTitle>
+                            </div>
+                            <button
+                                onClick={() => setShowKeyModal(false)}
+                                className="text-slate-400 hover:text-slate-600 p-1 rounded-md cursor-pointer"
+                            >
+                                <X className="w-5 h-5" />
+                            </button>
+                        </CardHeader>
+                        <CardContent className="p-6 space-y-4">
+                            <div className="space-y-2">
+                                <Label htmlFor="modalApiKey" className="text-xs font-semibold text-slate-700">
+                                    Your Google Gemini API Key
+                                </Label>
+                                <Input
+                                    id="modalApiKey"
+                                    type="password"
+                                    placeholder="AIzaSy... (Leave blank to use system key)"
+                                    value={tempApiKey}
+                                    onChange={(e) => setTempApiKey(e.target.value)}
+                                    className="bg-slate-50 border-slate-200 text-slate-900 font-mono text-sm h-10"
+                                />
+                            </div>
+
+                            <div className="text-xs text-slate-500 space-y-1.5">
+                                <p>
+                                    • If provided, your voice interview connects using your personal Gemini API key.
+                                </p>
+                                <p>
+                                    • If blank, the interview automatically uses the default system key.
+                                </p>
+                                <a
+                                    href="https://aistudio.google.com/app/apikey"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-indigo-600 hover:underline font-medium pt-1"
+                                >
+                                    Get key from Google AI Studio <ExternalLink className="w-3 h-3" />
+                                </a>
+                            </div>
+
+                            <div className="flex items-center gap-2 text-xs text-slate-500 bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+                                <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                                <span>We do not store your Gemini API key on our database.</span>
+                            </div>
+                        </CardContent>
+
+                        <div className="flex gap-2.5 px-6 pb-6 pt-1">
+                            <Button
+                                onClick={handleSaveKey}
+                                className="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-medium h-10 rounded-lg cursor-pointer"
+                            >
+                                <CheckCircle2 className="w-4 h-4 mr-1.5" />
+                                Save Key
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                onClick={() => setShowKeyModal(false)}
+                                className="text-slate-600 hover:bg-slate-100 h-10 rounded-lg cursor-pointer"
+                            >
+                                Cancel
+                            </Button>
+                        </div>
+                    </Card>
+                </div>
+            )}
         </div>
     );
 }
+
 export { InterviewPage as default };

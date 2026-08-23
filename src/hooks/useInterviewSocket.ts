@@ -143,7 +143,6 @@ export function useInterviewSocket(candidateId: string, interviewId: string) {
         audioChunksRef.current = [];
 
         try {
-            // decodeAudioData handles MP3/WAV/OGG etc.
             const audioBuffer = await ctx.decodeAudioData(combined.buffer);
 
             const source = ctx.createBufferSource();
@@ -203,14 +202,14 @@ export function useInterviewSocket(candidateId: string, interviewId: string) {
             sourceNode.connect(processorNode);
             processorNode.connect(micCtx.destination);
 
-            // Playback context at default sample rate — decodeAudioData handles resampling
             const playCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
             playbackContextRef.current = playCtx;
             nextPlaybackTimeRef.current = playCtx.currentTime;
 
-            const wsUrl = `${WEBSOCKET_URL}/ws/interview?candidateId=${candidateId}&interviewId=${interviewId}`;
+            const savedKey = sessionStorage.getItem("gemini_api_key") || "";
+            const wsUrl = `${WEBSOCKET_URL}/ws/interview?candidateId=${candidateId}&interviewId=${interviewId}&apiKey=${encodeURIComponent(savedKey)}`;
             const ws = new WebSocket(wsUrl);
-            ws.binaryType = "arraybuffer"; // Receive binary MP3 chunks as ArrayBuffer
+            ws.binaryType = "arraybuffer";
             wsRef.current = ws;
 
             ws.onopen = () => {
@@ -236,7 +235,6 @@ export function useInterviewSocket(candidateId: string, interviewId: string) {
 
             ws.onmessage = (event) => {
                 try {
-                    // Binary message → MP3 audio chunk
                     if (event.data instanceof ArrayBuffer) {
                         if (isReceivingAudioRef.current) {
                             audioChunksRef.current.push(event.data);
@@ -244,7 +242,6 @@ export function useInterviewSocket(candidateId: string, interviewId: string) {
                         return;
                     }
 
-                    // JSON text message
                     const payload = JSON.parse(event.data as string);
 
                     if (payload.type === "audio_start") {

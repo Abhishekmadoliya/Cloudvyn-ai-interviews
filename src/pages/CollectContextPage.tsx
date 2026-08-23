@@ -5,10 +5,10 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { BACKEND_URL } from "@/config/interviewConfig";
 import axios from "axios";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { Bot } from "lucide-react";
+import { Bot, ShieldCheck } from "lucide-react";
 
 const INTERVIEW_ROLES = [
     { value: "Frontend Development", label: "Frontend Development" },
@@ -28,42 +28,66 @@ export function CollectContextPage() {
     const [githubUrl, setGithubUrl] = useState("https://github.com/");
     const [interviewType, setInterviewType] = useState("");
     const [loading, setLoading] = useState(false);
-    const [geminiApiKey, setGeminiApiKey] = useState("your-gemini-api-key");
+    const [geminiApiKey, setGeminiApiKey] = useState("");
     const [resume, setResume] = useState<File | null>(null);
     const navigate = useNavigate();
 
-    const keyModalref = useRef(null)
+    const keyModalref = useRef<HTMLDivElement | null>(null);
+
+    // Load saved API key from sessionStorage
+    useEffect(() => {
+        const savedKey = sessionStorage.getItem("gemini_api_key");
+        if (savedKey) {
+            setGeminiApiKey(savedKey);
+        }
+    }, []);
+
     const handleContextSubmit = async (githubUrl: string, interviewType: string) => {
         try {
             setLoading(true);
+
+            // Store in sessionStorage (session-only, never stored on server DB)
+            const cleanKey = geminiApiKey.trim();
+            if (cleanKey) {
+                sessionStorage.setItem("gemini_api_key", cleanKey);
+            } else {
+                sessionStorage.removeItem("gemini_api_key");
+            }
+
             const formData = new FormData();
             formData.append("githubUrl", githubUrl);
             formData.append("interviewType", interviewType);
-            // formData.append("resume", resume ?? "");
+            if (resume) {
+                formData.append("resume", resume);
+            }
 
             const r = await axios.post(`${BACKEND_URL}/api/v2/prev-interview`, formData);
             const data = await r.data;
             toast.success("Interview context loaded!");
             navigate(`/interview/${data.interviewId}`);
-
         } catch (error: any) {
             console.error("Error submitting interview context:", error);
-            toast.error(error.response?.data?.error || error.message || "Failed to start interview. Please try again.");
+            toast.error(error.response?.data?.message || error.response?.data?.error || error.message || "Failed to start interview. Please try again.");
         } finally {
             setLoading(false);
         }
     };
 
     function showkeyModal() {
+        if (!githubUrl || githubUrl === "https://github.com/") {
+            toast.error("Please enter a valid GitHub URL or username.");
+            return;
+        }
+        if (!interviewType) {
+            toast.error("Please select an interview role / topic.");
+            return;
+        }
         keyModalref.current?.classList.remove("hidden");
     }
 
     function hidekeyModal() {
         keyModalref.current?.classList.add("hidden");
-
     }
-
-
 
     return (
         <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4 font-sans">
@@ -88,13 +112,13 @@ export function CollectContextPage() {
                             placeholder="https://github.com/username"
                             value={githubUrl}
                             onChange={(e) => setGithubUrl(e.target.value)}
-                            className="bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400"
+                            className="bg-white border-slate-200 text-slate-900 placeholder:text-slate-400"
                         />
                     </div>
                     <div className="space-y-2">
                         <Label htmlFor="interviewType" className="text-sm font-medium text-slate-700">Interview Role / Topic</Label>
                         <Select value={interviewType} onValueChange={setInterviewType}>
-                            <SelectTrigger id="interviewType" className="w-full bg-slate-50 border-slate-200 text-slate-900 focus:ring-indigo-500">
+                            <SelectTrigger id="interviewType" className="w-full bg-white border-slate-200 text-slate-900 focus:ring-indigo-500">
                                 <SelectValue placeholder="Select role / topic" />
                             </SelectTrigger>
                             <SelectContent className="bg-white border-slate-200">
@@ -111,8 +135,8 @@ export function CollectContextPage() {
                         <Input
                             id="resume"
                             type="file"
-                            accept=".pdf,.doc,.docx"
-                            className="bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400 w-full cursor-pointer"
+                            accept=".pdf,.doc,.docx,.txt"
+                            className="bg-white border-slate-200 text-slate-900 placeholder:text-slate-400 w-full cursor-pointer"
                             onChange={(e) => setResume(e.target.files?.[0] ?? null)}
                         />
                     </div>
@@ -128,40 +152,46 @@ export function CollectContextPage() {
                 </CardFooter>
             </Card>
 
+            {/* Gemini API Key Modal */}
             <div id="keyModal" className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 hidden" ref={keyModalref}>
-
-                <Card className="w-full max-w-md bg-white border border-slate-200 shadow-xl rounded-xl">
-                    <CardHeader className="text-center pb-6">
+                <Card className="w-full max-w-md bg-white border border-slate-200 shadow-xl rounded-xl m-4">
+                    <CardHeader className="text-center pb-4">
                         <div className="mx-auto w-12 h-12 bg-indigo-100 rounded-full flex items-center justify-center mb-4">
                             <Bot className="w-6 h-6 text-indigo-600" />
                         </div>
                         <CardTitle className="text-2xl font-bold tracking-tight text-slate-900">
-                            Enter your Gemini Api key
+                            Enter your Gemini API key
                         </CardTitle>
-                        <CardDescription className="text-slate-500 mt-2">
-                            If you don't have an api key, you can get one from <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline">Google AI Studio</a>.
+                        <CardDescription className="text-slate-500 mt-2 text-xs leading-relaxed">
+                            Use your own Gemini API key (from <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" className="text-indigo-600 hover:underline font-medium">Google AI Studio</a>), or leave blank to start with the default system key.
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-4">
                         <div className="space-y-2 w-full text-left">
-                            <Label htmlFor="geminiApiKey" className="text-sm font-medium text-slate-700">Gemini Api Key</Label>
+                            <Label htmlFor="geminiApiKey" className="text-sm font-medium text-slate-700">
+                                Gemini API Key <span className="text-xs text-slate-400 font-normal">(Optional)</span>
+                            </Label>
                             <Input
                                 id="geminiApiKey"
-                                type="text"
-                                placeholder="Enter your Gemini Api key"
+                                type="password"
+                                placeholder="AIzaSy... (or leave empty to use system key)"
                                 value={geminiApiKey}
                                 onChange={(e) => setGeminiApiKey(e.target.value)}
-                                className="bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400 w-full"
+                                className="bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400 w-full font-mono text-sm"
                             />
+                        </div>
+                        <div className="flex items-center gap-1.5 text-xs text-slate-500 bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+                            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                            <span>We do not store your Gemini keys on our server.</span>
                         </div>
                     </CardContent>
                     <CardFooter className="flex flex-col gap-3 pt-2 pb-6">
                         <Button
                             className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium py-2 rounded-md shadow-sm transition-colors cursor-pointer"
-                            disabled={!geminiApiKey || loading}
+                            disabled={loading}
                             onClick={() => handleContextSubmit(githubUrl, interviewType)}
                         >
-                            {loading ? "Preparing Interview..." : "Start Interview"}
+                            {loading ? "Preparing Interview..." : "Continue to Interview"}
                         </Button>
                         <Button
                             variant="ghost"
@@ -174,7 +204,7 @@ export function CollectContextPage() {
                     </CardFooter>
                 </Card>
             </div>
-
         </div>
     );
 }
+export { CollectContextPage as default };
